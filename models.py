@@ -29,6 +29,7 @@ class Job(BaseModel):
     sim: dict
     created_at: float
     error: Optional[str] = None
+    attempts: int = 0
 
 
 ALLOWED = {
@@ -45,4 +46,3 @@ def transition(job: Job, new_status: Status) -> None:
         raise ValueError(f"cannot go from {job.status.value} to {new_status.value}")
     job.status = new_status
 
-    
