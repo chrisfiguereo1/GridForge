@@ -5,6 +5,7 @@ from typing import Callable, Dict, Optional
 import database
 from models import Job, Status, transition
 from resource_manager import ResourceManager
+from observability import log_event
 
 
 MAX_ATTEMPTS = 3
@@ -33,6 +34,8 @@ class Worker:
             self._active_jobs.add(job.id)
             self._completed_events[job.id] = threading.Event()
 
+        log_event("job_execution_accepted", "Job accepted by worker", job_id=job.id)
+
         thread = threading.Thread(
             target=self._run_job,
             args=(job, allocation_id),
@@ -55,9 +58,16 @@ class Worker:
                 job.attempts += 1
                 job.error = None
                 database.save_job(job)
+                log_event(
+                    "job_execution_started",
+                    "Job execution started",
+                    job_id=job.id,
+                    attempt=job.attempts,
+                )
                 self._simulate_execution(job)
                 transition(job, Status.SUCCEEDED)
                 database.save_job(job)
+                log_event("job_succeeded", "Job execution succeeded", job_id=job.id)
             except Exception as error:
                 job.error = str(error)
                 should_retry = (
@@ -66,14 +76,28 @@ class Worker:
                 )
                 if should_retry:
                     transition(job, Status.QUEUED)
+                    log_event(
+                        "job_retry_scheduled",
+                        "Job failed and will be retried",
+                        job_id=job.id,
+                        attempt=job.attempts,
+                        error=str(error),
+                    )
                 elif job.status in {Status.SCHEDULED, Status.RUNNING}:
                     transition(job, Status.FAILED)
+                    log_event(
+                        "job_failed",
+                        "Job execution failed",
+                        job_id=job.id,
+                        attempt=job.attempts,
+                        error=str(error),
+                    )
                 try:
                     database.save_job(job)
                 except Exception:
                     pass
         finally:
-            self.resource_manager.release_resources(allocation_id)
+            self.resource_manager.release_resources(allocation_id, job_id=job.id)
             self._finish_attempt(job.id, retry=should_retry)
 
         if should_retry:

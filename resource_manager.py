@@ -2,6 +2,8 @@ import threading
 import uuid
 from typing import Mapping, Optional
 
+from observability import log_event
+
 
 GPU_INVENTORY = {"a100": 8, "h100": 4}
 
@@ -32,7 +34,9 @@ class ResourceManager:
         with self._lock:
             return self._available[gpu_type] >= gpus
 
-    def allocate_resources(self, gpu_type: str, gpus: int) -> str:
+    def allocate_resources(
+        self, gpu_type: str, gpus: int, job_id: Optional[str] = None
+    ) -> str:
         if gpu_type not in self._capacity:
             raise ValueError(f"unknown GPU type: {gpu_type}")
         if gpus < 1:
@@ -47,9 +51,19 @@ class ResourceManager:
             allocation_id = uuid.uuid4().hex[:12]
             self._available[gpu_type] -= gpus
             self._allocations[allocation_id] = (gpu_type, gpus)
+            log_event(
+                "gpu_allocated",
+                "GPU resources allocated",
+                allocation_id=allocation_id,
+                gpu_type=gpu_type,
+                gpus=gpus,
+                job_id=job_id,
+            )
             return allocation_id
 
-    def release_resources(self, allocation_id: str) -> None:
+    def release_resources(
+        self, allocation_id: str, job_id: Optional[str] = None
+    ) -> None:
         with self._lock:
             allocation = self._allocations.pop(allocation_id, None)
             if allocation is None:
@@ -57,6 +71,25 @@ class ResourceManager:
 
             gpu_type, gpus = allocation
             self._available[gpu_type] += gpus
+            log_event(
+                "gpu_released",
+                "GPU resources released",
+                allocation_id=allocation_id,
+                gpu_type=gpu_type,
+                gpus=gpus,
+                job_id=job_id,
+            )
+
+    def utilization(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            return {
+                gpu_type: {
+                    "capacity": capacity,
+                    "available": self._available[gpu_type],
+                    "allocated": capacity - self._available[gpu_type],
+                }
+                for gpu_type, capacity in self._capacity.items()
+            }
 
 
 DEFAULT_MANAGER = ResourceManager()

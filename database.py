@@ -2,9 +2,9 @@ import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from models import Job
+from models import Job, Status
 
 
 DEFAULT_DB_PATH = Path(__file__).with_name("gridforge.db")
@@ -18,6 +18,17 @@ def get_connection() -> sqlite3.Connection:
     connection = sqlite3.connect(database_path())
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def check_health() -> bool:
+    try:
+        with get_connection() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
+            ).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
 
 
 def init_db() -> None:
@@ -96,6 +107,17 @@ def list_queued_jobs() -> List[Job]:
         ).fetchall()
 
     return [_job_from_row(row) for row in rows]
+
+
+def job_counts_by_status() -> Dict[str, int]:
+    init_db()
+    with get_connection() as connection:
+        rows = connection.execute(
+            "SELECT status, COUNT(*) AS count FROM jobs GROUP BY status"
+        ).fetchall()
+    counts = {status.value: 0 for status in Status}
+    counts.update({row["status"]: row["count"] for row in rows})
+    return counts
 
 
 def recover_interrupted_jobs() -> List[Job]:

@@ -11,6 +11,7 @@ from models import Job, JobRequest
 from resource_manager import ResourceManager
 from scheduler import Scheduler
 from worker import Worker
+from observability import log_event
 
 RESOURCE_MANAGER = ResourceManager()
 WORKER = Worker(RESOURCE_MANAGER)
@@ -43,8 +44,25 @@ def submit_job(req: JobRequest) -> Job:
         created_at=time.time(),
     )
     save_job(job)
+    log_event("job_submitted", "Job submitted", job_id=job.id)
     SCHEDULER.schedule_queued_jobs()
     return job
+
+
+@app.get("/health")
+def health() -> dict:
+    database_healthy = database.check_health()
+    if not database_healthy:
+        raise HTTPException(status_code=503, detail="database unavailable")
+    return {"status": "ok", "database": "ok"}
+
+
+@app.get("/metrics")
+def metrics() -> dict:
+    return {
+        "jobs": {"by_status": database.job_counts_by_status()},
+        "gpus": {"utilization": RESOURCE_MANAGER.utilization()},
+    }
 
 
 @app.get("/jobs/{job_id}")
