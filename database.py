@@ -109,6 +109,21 @@ def list_queued_jobs() -> List[Job]:
     return [_job_from_row(row) for row in rows]
 
 
+def list_jobs(limit: int = 100) -> List[Job]:
+    init_db()
+    with get_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM jobs
+            ORDER BY created_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+    return [_job_from_row(row) for row in rows]
+
+
 def job_counts_by_status() -> Dict[str, int]:
     init_db()
     with get_connection() as connection:

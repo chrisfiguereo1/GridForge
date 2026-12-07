@@ -6,8 +6,9 @@ from unittest.mock import patch
 from fastapi import HTTPException
 
 import database
+import main
 from main import get_job, submit_job
-from models import JobRequest
+from models import JobRequest, Status
 
 
 class PersistenceTests(unittest.TestCase):
@@ -20,7 +21,7 @@ class PersistenceTests(unittest.TestCase):
                         gpu_type="any",
                         gpus=2,
                         priority=10,
-                        sim={"seconds": 5},
+                        sim={"duration_seconds": 0.01},
                     )
                 )
 
@@ -28,7 +29,14 @@ class PersistenceTests(unittest.TestCase):
                 database_connection.close()
 
                 restored = get_job(job.id)
-                self.assertEqual(restored, job)
+                self.assertEqual(restored.id, job.id)
+                self.assertEqual(restored.gpu_type, job.gpu_type)
+                self.assertEqual(restored.gpus, job.gpus)
+                self.assertIn(
+                    restored.status,
+                    {Status.SCHEDULED, Status.RUNNING, Status.SUCCEEDED},
+                )
+                self.assertTrue(main.WORKER.wait_for_job(job.id, timeout=1))
 
     def test_missing_job_returns_not_found(self):
         with tempfile.TemporaryDirectory() as directory:

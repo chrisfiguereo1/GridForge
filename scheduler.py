@@ -1,3 +1,4 @@
+import threading
 from typing import Callable, List, Optional
 
 import database
@@ -14,8 +15,13 @@ class Scheduler:
     ):
         self.resource_manager = resource_manager or ResourceManager()
         self.on_scheduled = on_scheduled
+        self._schedule_lock = threading.RLock()
 
     def schedule_queued_jobs(self) -> List[Job]:
+        with self._schedule_lock:
+            return self._schedule_queued_jobs()
+
+    def _schedule_queued_jobs(self) -> List[Job]:
         scheduled_jobs = []
 
         for job in database.list_queued_jobs():

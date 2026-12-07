@@ -6,6 +6,7 @@ from observability import log_event
 
 
 GPU_INVENTORY = {"a100": 8, "h100": 4}
+ANY_GPU_TYPE = "any"
 
 
 class ResourceManagerError(RuntimeError):
@@ -29,33 +30,52 @@ class ResourceManager:
         self._lock = threading.Lock()
 
     def check_availability(self, gpu_type: str, gpus: int) -> bool:
-        if gpu_type not in self._capacity or gpus < 1:
+        if gpus < 1:
             return False
         with self._lock:
+            if gpu_type == ANY_GPU_TYPE:
+                return any(available >= gpus for available in self._available.values())
+            if gpu_type not in self._capacity:
+                return False
             return self._available[gpu_type] >= gpus
 
     def allocate_resources(
         self, gpu_type: str, gpus: int, job_id: Optional[str] = None
     ) -> str:
-        if gpu_type not in self._capacity:
+        if gpu_type != ANY_GPU_TYPE and gpu_type not in self._capacity:
             raise ValueError(f"unknown GPU type: {gpu_type}")
         if gpus < 1:
             raise ValueError("GPU count must be at least 1")
 
         with self._lock:
-            if self._available[gpu_type] < gpus:
+            allocated_gpu_type = gpu_type
+            if gpu_type == ANY_GPU_TYPE:
+                allocated_gpu_type = next(
+                    (
+                        configured_gpu_type
+                        for configured_gpu_type, available in self._available.items()
+                        if available >= gpus
+                    ),
+                    None,
+                )
+                if allocated_gpu_type is None:
+                    raise InsufficientResources(
+                        f"not enough GPUs for allocation of {gpus}"
+                    )
+
+            if self._available[allocated_gpu_type] < gpus:
                 raise InsufficientResources(
-                    f"not enough {gpu_type} GPUs for allocation of {gpus}"
+                    f"not enough {allocated_gpu_type} GPUs for allocation of {gpus}"
                 )
 
             allocation_id = uuid.uuid4().hex[:12]
-            self._available[gpu_type] -= gpus
-            self._allocations[allocation_id] = (gpu_type, gpus)
+            self._available[allocated_gpu_type] -= gpus
+            self._allocations[allocation_id] = (allocated_gpu_type, gpus)
             log_event(
                 "gpu_allocated",
                 "GPU resources allocated",
                 allocation_id=allocation_id,
-                gpu_type=gpu_type,
+                gpu_type=allocated_gpu_type,
                 gpus=gpus,
                 job_id=job_id,
             )
