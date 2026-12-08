@@ -175,6 +175,17 @@ class GridForgeIntegrationTests(unittest.TestCase):
         self.assertEqual(context.exception.status_code, 422)
         self.assertEqual(database.job_counts_by_status()["queued"], 0)
 
+    def test_invalid_simulation_duration_is_rejected(self):
+        for sim in (
+            {"duration_seconds": "not-a-number"},
+            {"duration_seconds": -1},
+            {"duration_seconds": float("inf")},
+        ):
+            with self.assertRaises(HTTPException) as context:
+                main.submit_job(JobRequest(sim=sim))
+            self.assertEqual(context.exception.status_code, 422)
+        self.assertEqual(database.job_counts_by_status()["queued"], 0)
+
     def test_health_and_metrics_reflect_database_and_gpu_state(self):
         self.assertEqual(main.health(), {"status": "ok", "database": "ok"})
         job = main.submit_job(

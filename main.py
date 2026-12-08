@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 import os
+import math
 import time
 import uuid
 
@@ -54,6 +55,14 @@ app.add_middleware(
 def submit_job(req: JobRequest) -> Job:
     if req.gpu_type != ANY_GPU_TYPE and req.gpu_type not in RESOURCE_MANAGER.utilization():
         raise HTTPException(status_code=422, detail=f"unsupported GPU type: {req.gpu_type}")
+
+    duration_value = req.sim.get("duration_seconds", req.sim.get("seconds", 0))
+    try:
+        duration = float(duration_value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="simulation duration must be numeric")
+    if not math.isfinite(duration) or duration < 0:
+        raise HTTPException(status_code=422, detail="simulation duration must be finite and non-negative")
 
     job = Job(
         id=uuid.uuid4().hex[:12],
